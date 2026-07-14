@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FaceOS — 表情だけでパソコンを操作するGUI</title>
+<style>
+  :root{
+    --bg:#0a0e1a; --panel:#121829; --panel2:#0e1422; --line:#22304d;
+    --text:#e6ecff; --muted:#8a98c0; --accent:#48e0c0; --accent2:#6aa0ff;
+    --warn:#ff6b8b; --ok:#7fffb0;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:radial-gradient(1200px 700px at 70% -10%, #16203a 0%, var(--bg) 60%);
+    color:var(--text);
+    font-family:"Segoe UI","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;
+    display:flex;flex-direction:column;height:100vh;overflow:hidden;
+  }
+  header{
+    display:flex;align-items:center;gap:14px;padding:12px 20px;
+    border-bottom:1px solid var(--line);background:rgba(10,14,26,.6);backdrop-filter:blur(6px);
+  }
+  header h1{font-size:16px;margin:0;letter-spacing:.5px;font-weight:700}
+  header h1 .accent{color:var(--accent)}
+  header .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:3px 8px;border-radius:99px}
+  header .spacer{flex:1}
+  #status{font-size:12px;color:var(--muted)}
+  #status b{color:var(--accent)}
+
+  main{flex:1;display:grid;grid-template-columns:340px 1fr;gap:18px;padding:18px;min-height:0}
+
+  /* ---- left: camera + signals ---- */
+  .side{display:flex;flex-direction:column;gap:14px;min-height:0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+  .card h2{margin:0 0 10px;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;font-weight:600}
+  .camwrap{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:4/3;background:#000;border:1px solid var(--line)}
+  video,canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+  .badge{position:absolute;top:8px;left:8px;font-size:11px;background:rgba(0,0,0,.55);padding:4px 8px;border-radius:8px;color:var(--accent)}
+
+  .meter{margin:9px 0}
+  .meter .lab{display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;color:var(--muted)}
+  .meter .lab b{color:var(--text);font-weight:600}
+  .bar{height:8px;background:#0b1120;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+  .bar > i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent2),var(--accent));transition:width .07s linear}
+  .bar.hot > i{background:linear-gradient(90deg,#ffb86b,var(--warn))}
+
+  /* ---- right: fake desktop ---- */
+  .stage{display:flex;flex-direction:column;min-height:0}
+  .windowbar{display:flex;align-items:center;gap:8px;padding:0 4px 10px}
+  .dot{width:11px;height:11px;border-radius:50%}
+  .dot.r{background:#ff5f57}.dot.y{background:#febc2e}.dot.g{background:#28c840}
+  .windowbar .title{font-size:12px;color:var(--muted);margin-left:8px}
+  .listwrap{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column;min-height:0}
+  .listhead{padding:12px 16px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+  ul.menu{list-style:none;margin:0;padding:8px;overflow-y:auto;flex:1;scroll-behavior:smooth}
+  ul.menu li{
+    padding:14px 16px;border-radius:10px;margin:3px 0;font-size:15px;
+    display:flex;align-items:center;gap:12px;cursor:pointer;border:1px solid transparent;
+  }
+  ul.menu li:hover{background:rgba(106,160,255,.08);border-color:rgba(106,160,255,.25)}
+  ul.menu li .ico{width:26px;text-align:center;font-size:18px}
+  ul.menu li .sub{font-size:12px;color:var(--muted)}
+  ul.menu li.sel{background:linear-gradient(90deg,rgba(106,160,255,.18),rgba(72,224,192,.10));border-color:var(--accent2);box-shadow:0 0 0 1px rgba(106,160,255,.25) inset}
+  ul.menu li.sel .ico{filter:drop-shadow(0 0 6px var(--accent2))}
+
+  .hint{margin-top:12px;display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+  .hint .h{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;display:flex;align-items:center;gap:10px}
+  .hint .h .k{font-size:18px}
+  .hint .h .d{color:var(--muted);font-size:12px}
+
+  /* misfire counter */
+  .scorebar{display:flex;gap:18px;align-items:center;font-size:12px;color:var(--muted)}
+  .scorebar b{color:var(--warn);font-size:15px}
+  .scorebar .ok b{color:var(--ok)}
+
+  /* toast */
+  #toasts{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;z-index:50;pointer-events:none}
+  .toast{background:#1a2236;border:1px solid var(--line);border-left:3px solid var(--accent);padding:10px 16px;border-radius:10px;font-size:13px;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:pop .25s ease}
+  .toast.warn{border-left-color:var(--warn)}
+  .toast.enter{border-left-color:var(--ok)}
+  @keyframes pop{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+
+  /* modal */
+  #overlay{position:fixed;inset:0;background:rgba(4,7,14,.72);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;z-index:60;cursor:pointer}
+  #overlay .modal{cursor:default}
+  #overlay.show{display:flex}
+  .modal{background:var(--panel);border:1px solid var(--accent2);border-radius:16px;padding:26px 30px;max-width:440px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  .modal .big{font-size:42px;margin-bottom:8px}
+  .modal h3{margin:6px 0}
+  .modal p{color:var(--muted);font-size:14px;line-height:1.6}
+  .modal .close{margin-top:14px;font-size:12px;color:var(--muted)}
+
+  /* start gate */
+  #gate{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:100;flex-direction:column;gap:18px;text-align:center;padding:24px}
+  #gate h1{font-size:30px;margin:0}
+  #gate h1 .accent{color:var(--accent)}
+  #gate p{color:var(--muted);max-width:560px;line-height:1.7;font-size:14px}
+  #gate .sub{color:var(--warn);font-size:13px}
+  #startBtn{margin-top:8px;background:linear-gradient(90deg,var(--accent2),var(--accent));color:#04121a;border:none;font-weight:700;font-size:16px;padding:14px 30px;border-radius:12px;cursor:pointer;letter-spacing:.5px}
+  #startBtn:hover{filter:brightness(1.08)}
+  #startBtn:disabled{opacity:.5;cursor:wait}
+  .controls-row{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;font-size:13px;color:var(--muted);max-width:600px}
+  .controls-row span b{color:var(--text)}
+</style>
+</head>
+<body>
+
+<div id="gate">
+  <h1><span class="accent">FaceOS</span> — 表情だけでパソコンを操作するGUI</h1>
+  <p>瞬き・顔の向き・口の動きだけでPCを操作する、次世代ハンズフリーOS。<br>
+     キーボードもマウスも、もう要りません。あなたの<b>顔</b>がコントローラーです。</p>
+  <div class="controls-row">
+    <span>😉 <b>瞬き</b> → Enter（決定）</span>
+    <span>👈 <b>左を向く</b> → 上へ移動</span>
+    <span>👉 <b>右を向く</b> → 下へ移動</span>
+    <span>😮 <b>口を開ける</b> → 戻る</span>
+  </div>
+  <p class="sub">※ Webカメラを使用します。映像はあなたのブラウザ内だけで処理され、どこにも送信されません。</p>
+  <button id="startBtn">カメラを起動して始める</button>
+  <p id="loadmsg" style="font-size:12px"></p>
+</div>
+
+<header>
+  <h1><span class="accent">Face</span>OS <span style="color:var(--muted);font-weight:400">v0.1</span></h1>
+  <span class="tag">ハンズフリー操作中</span>
+  <div class="spacer"></div>
+  <div id="status">顔: <b id="faceState">待機中…</b></div>
+</header>
+
+<main>
+  <!-- LEFT -->
+  <section class="side">
+    <div class="card">
+      <h2>カメラ入力</h2>
+      <div class="camwrap">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas class="overlay" id="overlay-canvas"></canvas>
+        <div class="badge" id="fps">– fps</div>
+      </div>
+    </div>
+
+    <div class="card" style="flex:1;overflow:auto">
+      <h2>表情シグナル</h2>
+      <div class="meter">
+        <div class="lab"><span>😉 瞬き</span><b id="vBlink">0%</b></div>
+        <div class="bar" id="barBlink"><i></i></div>
+      </div>
+      <div class="meter">
+        <div class="lab"><span>↔ 顔の向き（左 / 右）</span><b id="vYaw">中央</b></div>
+        <div class="bar" id="barYaw"><i style="margin-left:50%;width:2%"></i></div>
+      </div>
+      <div class="meter">
+        <div class="lab"><span>😮 口の開き</span><b id="vJaw">0%</b></div>
+        <div class="bar" id="barJaw"><i></i></div>
+      </div>
+      <div class="meter">
+        <div class="lab"><span>😊 笑顔（誤作動の元）</span><b id="vSmile">0%</b></div>
+        <div class="bar" id="barSmile"><i></i></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT -->
+  <section class="stage">
+    <div class="windowbar">
+      <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+      <span class="title">ホーム — 表情で選んでください</span>
+    </div>
+
+    <div class="listwrap">
+      <div class="listhead">
+        <span>📂 メインメニュー</span>
+        <div class="scorebar">
+          <span>意図しない誤操作 <b id="misfires">0</b> 回</span>
+          <span class="ok">成功 <b id="hits">0</b> 回</span>
+        </div>
+      </div>
+      <ul class="menu" id="menu"></ul>
+    </div>
+
+    <div class="hint">
+      <div class="h"><span class="k">😉</span><div><div>瞬き</div><div class="d">Enter（項目を開く）</div></div></div>
+      <div class="h"><span class="k">👈</span><div><div>左を向く</div><div class="d">選択を上へ</div></div></div>
+      <div class="h"><span class="k">👉</span><div><div>右を向く</div><div class="d">選択を下へ</div></div></div>
+      <div class="h"><span class="k">😮</span><div><div>口を開ける</div><div class="d">戻る / 閉じる</div></div></div>
+    </div>
+  </section>
+</main>
+
+<div id="toasts"></div>
+
+<div id="overlay">
+  <div class="modal">
+    <div class="big" id="mIco">📄</div>
+    <h3 id="mTitle">項目</h3>
+    <p id="mBody">開きました。</p>
+    <p class="close">😮 口を開けると閉じます（キーボード: Esc ／ 背景をクリック）</p>
+  </div>
+</div>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver, DrawingUtils }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.12";
+
+const $ = (id)=>document.getElementById(id);
+
+/* ---------------- fake OS menu ---------------- */
+const ITEMS = [
+  {ico:"📧", t:"メール", s:"未読 3 件 — 上司から「至急」", body:"差出人: 部長<br>件名: 【至急】例の件<br><br>本文を読もうとした瞬間に瞬きしてしまい、勝手に既読になりました。"},
+  {ico:"🗑️", t:"ゴミ箱を空にする", s:"この操作は元に戻せません", body:"⚠️ 本当に空にしますか？<br>……と確認する前に、瞬きで実行されました。<br>さようなら、大事なファイルたち。"},
+  {ico:"🛒", t:"ワンクリック購入", s:"高級チェア ¥89,800", body:"ご購入ありがとうございます！<br>瞬きひとつで決済完了。返品は顔ではできません。"},
+  {ico:"📷", t:"写真フォルダ", s:"1,204 枚", body:"スクロールしようと右を向いたら、全部の写真に「いいね」が付きました。"},
+  {ico:"⚙️", t:"設定", s:"システム環境設定", body:"設定を変更しようとした瞬間、笑ってしまい初期化されました。"},
+  {ico:"📞", t:"発信", s:"連絡先: 元カレ", body:"スクロール中に瞬きが入り、発信中…📞 切る方法は、口を大きく開けることだけ。"},
+  {ico:"💾", t:"保存せず終了", s:"3時間分の作業", body:"「保存しますか？」の選択肢を、瞬きで全部すっ飛ばしました。"},
+  {ico:"🔒", t:"画面ロック", s:"安全のために", body:"ロックしました。解除も顔。でも今あなたは笑っているのでロックが解けません。"},
+];
+
+const menuEl = $("menu");
+let sel = 0;
+ITEMS.forEach((it)=>{
+  const li=document.createElement("li");
+  li.innerHTML = `<span class="ico">${it.ico}</span><div><div>${it.t}</div><div class="sub">${it.s}</div></div>`;
+  menuEl.appendChild(li);
+});
+const liEls = [...menuEl.children];
+function render(){
+  liEls.forEach((li,i)=>li.classList.toggle("sel", i===sel));
+  liEls[sel].scrollIntoView({block:"nearest"});
+}
+render();
+
+/* ---------------- scoring + toasts ---------------- */
+let misfires=0, hits=0;
+function bumpMis(){ misfires++; $("misfires").textContent=misfires; }
+function bumpHit(){ hits++; $("hits").textContent=hits; }
+
+function toast(msg, type=""){
+  const t=document.createElement("div");
+  t.className="toast "+type; t.textContent=msg;
+  $("toasts").appendChild(t);
+  setTimeout(()=>{ t.style.transition="opacity .4s"; t.style.opacity="0"; setTimeout(()=>t.remove(),400); }, 2200);
+}
+
+/* ---------------- actions ---------------- */
+let modalOpen=false;
+function moveUp(){ if(modalOpen) return; sel=(sel-1+ITEMS.length)%ITEMS.length; render(); }
+function moveDown(){ if(modalOpen) return; sel=(sel+1)%ITEMS.length; render(); }
+function openItem(intentional){
+  if(modalOpen) return;
+  const it=ITEMS[sel];
+  $("mIco").textContent=it.ico; $("mTitle").textContent=it.t; $("mBody").innerHTML=it.body;
+  $("overlay").classList.add("show"); modalOpen=true;
+  if(intentional){ bumpHit(); } else { bumpMis(); }
+}
+function back(){
+  if(modalOpen){ $("overlay").classList.remove("show"); modalOpen=false; }
+}
+
+/* keyboard fallback so it's testable without a face */
+addEventListener("keydown",(e)=>{
+  if(e.key==="ArrowUp"){moveUp();e.preventDefault();}
+  else if(e.key==="ArrowDown"){moveDown();e.preventDefault();}
+  else if(e.key==="Enter"){openItem(true);}
+  else if(e.key==="Escape"||e.key==="Backspace"){back();}
+});
+
+/* mouse fallback — クリックで選択して開く、ホバーで選択 */
+liEls.forEach((li,i)=>{
+  li.addEventListener("mouseenter",()=>{ if(modalOpen) return; sel=i; render(); });
+  li.addEventListener("click",()=>{ if(modalOpen) return; sel=i; render(); openItem(true); });
+});
+/* モーダルの背景クリックで閉じる */
+$("overlay").addEventListener("click",(e)=>{ if(e.target===$("overlay")) back(); });
+
+/* ---------------- MediaPipe setup ---------------- */
+let faceLandmarker=null, running=false;
+const video=$("video"), canvas=$("overlay-canvas"), ctx=canvas.getContext("2d");
+
+async function initModel(){
+  const fileset = await FilesetResolver.forVisionTasks(
+    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.12/wasm");
+  faceLandmarker = await FaceLandmarker.createFromOptions(fileset,{
+    baseOptions:{
+      modelAssetPath:"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      delegate:"GPU"
+    },
+    outputFaceBlendshapes:true,
+    runningMode:"VIDEO",
+    numFaces:1
+  });
+}
+
+async function getCamera(){
+  // まず一番ゆるい条件で試し、ダメなら段階的に
+  const tries=[
+    {video:true,audio:false},
+    {video:{facingMode:"user"},audio:false},
+    {video:{width:{ideal:640},height:{ideal:480}},audio:false},
+  ];
+  let lastErr;
+  for(const c of tries){
+    try{ return await navigator.mediaDevices.getUserMedia(c); }
+    catch(e){ lastErr=e; if(e.name==="NotAllowedError") throw e; }
+  }
+  throw lastErr;
+}
+
+async function diagnose(){
+  try{
+    const devs=await navigator.mediaDevices.enumerateDevices();
+    const cams=devs.filter(d=>d.kind==="videoinput");
+    if(cams.length===0) return "（ブラウザはカメラを1台も検出していません → 物理的に無い／OSで無効化／他アプリが占有の可能性）";
+    return "（検出されたカメラ: "+cams.length+"台）";
+  }catch(e){ return ""; }
+}
+
+$("startBtn").addEventListener("click", async ()=>{
+  const btn=$("startBtn"); btn.disabled=true;
+  try{
+    $("loadmsg").textContent="モデルを読み込み中…（初回は数秒かかります）";
+    await initModel();
+    $("loadmsg").textContent="カメラに接続中…";
+    const stream=await getCamera();
+    video.srcObject=stream;
+    await video.play();
+    $("gate").style.display="none";
+    $("faceState").textContent="探索中…";
+    running=true;
+    requestAnimationFrame(loop);
+  }catch(err){
+    const hint={
+      "NotFoundError":"カメラが見つかりません。PCにWebカメラがあるかWindowsのプライバシー設定（設定→プライバシーとセキュリティ→カメラ）を確認してください。",
+      "NotReadableError":"カメラが他アプリ（Zoom/Teams/OBS等）に使用中の可能性があります。それらを閉じてから再試行してください。",
+      "NotAllowedError":"カメラの使用が拒否されました。アドレスバーのカメラアイコンから「許可」に変更してリロードしてください。",
+      "OverconstrainedError":"カメラの条件に合いませんでした。別のカメラを試してください。",
+    }[err.name] || "カメラの許可とWindowsのカメラ設定を確認してください。";
+    const diag=await diagnose();
+    $("loadmsg").innerHTML="<span style='color:#ff6b8b'>起動に失敗しました: "+err.name+" — "+err.message+"</span><br>"+hint+"<br><span style='color:#8a98c0'>"+diag+"</span>";
+    btn.disabled=false;
+  }
+});
+
+/* ---------------- gesture thresholds ---------------- */
+const cfg={
+  blink:0.5,   // 瞬き
+  yaw:0.16,    // 顔の向き（鼻オフセット）
+  jaw:0.45,    // 口の開き
+  smile:0.55,  // 笑顔（誤作動の元）
+};
+let blinkArmed=true, jawArmed=true, smileArmed=true;
+let lastMoveTs=0;
+let frames=0, fpsT=performance.now();
+
+function getBS(cats,name){ const c=cats.find(x=>x.categoryName===name); return c?c.score:0; }
+
+function loop(){
+  if(!running) return;
+  const now=performance.now();
+
+  if(video.readyState>=2){
+    if(canvas.width!==video.videoWidth){ canvas.width=video.videoWidth; canvas.height=video.videoHeight; }
+    let res;
+    try{ res=faceLandmarker.detectForVideo(video, now); }catch(e){ res=null; }
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    if(res && res.faceLandmarks && res.faceLandmarks.length){
+      $("faceState").textContent="認識中 ✓";
+      const lm=res.faceLandmarks[0];
+      const bs=res.faceBlendshapes && res.faceBlendshapes[0] ? res.faceBlendshapes[0].categories : [];
+
+      const blink=Math.max(getBS(bs,"eyeBlinkLeft"),getBS(bs,"eyeBlinkRight"));
+      const jaw=getBS(bs,"jawOpen");
+      const smile=Math.max(getBS(bs,"mouthSmileLeft"),getBS(bs,"mouthSmileRight"));
+
+      // yaw: 鼻先と目尻中点の差を目幅で正規化
+      const rEye=lm[33], lEye=lm[263], nose=lm[1];
+      const eyeMid=(rEye.x+lEye.x)/2;
+      const eyeDist=Math.abs(lEye.x-rEye.x)||1e-3;
+      let yaw=-((nose.x-eyeMid)/eyeDist); // ユーザー視点の左右に合わせる
+
+      drawFace(lm);
+
+      setBar("barBlink","vBlink",blink, cfg.blink, Math.round(blink*100)+"%");
+      setBar("barJaw","vJaw",jaw, cfg.jaw, Math.round(jaw*100)+"%");
+      setBar("barSmile","vSmile",smile, cfg.smile, Math.round(smile*100)+"%");
+      const yPct=Math.max(0,Math.min(98, 50 + yaw*180));
+      const yi=$("barYaw").firstElementChild; yi.style.marginLeft=yPct+"%";
+      $("vYaw").textContent = yaw<-cfg.yaw?"左 👈":(yaw>cfg.yaw?"右 👉":"中央");
+      $("barYaw").classList.toggle("hot", Math.abs(yaw)>cfg.yaw);
+
+      // --- gestures (立ち上がりエッジ + クールダウン) ---
+      // 瞬き → Enter（普段の瞬きでも誤作動する＝コンセプト）
+      if(blink>cfg.blink && blinkArmed){
+        blinkArmed=false;
+        const wasOpen=modalOpen;
+        openItem(false);
+        if(!wasOpen) toast("😉 瞬きしただけで「"+ITEMS[sel].t+"」が実行された！","warn");
+      }
+      if(blink<cfg.blink*0.6) blinkArmed=true;
+
+      // 顔の向き → スクロール
+      if(now-lastMoveTs>420){
+        if(yaw<-cfg.yaw){ moveUp(); lastMoveTs=now; }
+        else if(yaw>cfg.yaw){ moveDown(); lastMoveTs=now; }
+      }
+
+      // 口を開ける → 戻る
+      if(jaw>cfg.jaw && jawArmed){ jawArmed=false; back(); }
+      if(jaw<cfg.jaw*0.6) jawArmed=true;
+
+      // 笑顔 → 誤決定（皮肉の核）
+      if(smile>cfg.smile && smileArmed){
+        smileArmed=false;
+        if(!modalOpen){ openItem(false); toast("😊 笑っただけで決定された…！","warn"); }
+      }
+      if(smile<cfg.smile*0.6) smileArmed=true;
+
+    } else if(res){
+      $("faceState").textContent="顔が見つかりません";
+    }
+  }
+
+  frames++;
+  if(now-fpsT>500){ $("fps").textContent=Math.round(frames*1000/(now-fpsT))+" fps"; frames=0; fpsT=now; }
+  requestAnimationFrame(loop);
+}
+
+function setBar(barId,valId,val,thr,label){
+  const bar=$(barId); bar.firstElementChild.style.width=Math.min(val*100,100)+"%";
+  bar.classList.toggle("hot", val>thr);
+  $(valId).textContent=label;
+}
+
+function drawFace(lm){
+  const du=new DrawingUtils(ctx);
+  du.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_TESSELATION, {color:"rgba(72,224,192,0.12)",lineWidth:1});
+  du.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, {color:"#6aa0ff",lineWidth:2});
+  du.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, {color:"#6aa0ff",lineWidth:2});
+  du.drawConnectors(lm, FaceLandmarker.FACE_LANDMARKS_LIPS, {color:"#48e0c0",lineWidth:2});
+}
+</script>
+</body>
+</html>
